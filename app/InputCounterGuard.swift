@@ -26,6 +26,12 @@ struct InputEventCounts: Equatable {
             keys: CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown))
     }
 
+    // The posted Cmd+V may itself have incremented the key counter once.
+    // Use this only for best-effort observation after dispatch, never for authorization.
+    func interruptedPasteObservation(since baseline: InputEventCounts) -> Bool {
+        left != baseline.left || right != baseline.right || (keys &- baseline.keys) > 1
+    }
+
     func matches(baseline: InputEventCounts, allowed: InputEventCounts) -> Bool {
         // Exact equality prevents an unused allowance from hiding another input.
         left &- baseline.left == allowed.left && right &- baseline.right == allowed.right &&

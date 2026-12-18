@@ -61,3 +61,32 @@ struct ClipboardSnapshot {
         }
     }
 }
+
+
+/// A failed snapshot is different from a successful capture of an empty board.
+/// Only a stable pasteboard generation may be replaced without restoring it.
+struct DictationPaste {
+    let snapshot: ClipboardSnapshot?
+    let generation: Int
+    var method: String { snapshot == nil ? "cmd_v_keep_text" : "cmd_v_restore" }
+
+    static func prepare(_ board: NSPasteboard, allowReplacement: Bool) -> DictationPaste? {
+        let initial = board.changeCount
+        let saved = ClipboardSnapshot.capture(board)
+        guard board.changeCount == initial, saved != nil || allowReplacement else { return nil }
+        return DictationPaste(snapshot: saved, generation: initial)
+    }
+
+    func write(_ text: String, to board: NSPasteboard) -> Int? {
+        guard !text.isEmpty, board.changeCount == generation else { return nil }
+        if let snapshot = snapshot { return snapshot.writeTemporaryText(text, to: board) }
+        let owned = board.clearContents()
+        guard board.changeCount == owned, board.setString(text, forType: .string),
+              board.changeCount == owned else { return nil }
+        return owned
+    }
+
+    func restore(_ board: NSPasteboard, ifUnchanged generation: Int) {
+        snapshot?.restore(board, ifUnchanged: generation)
+    }
+}

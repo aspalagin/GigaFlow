@@ -23,18 +23,18 @@ GIGAFLOW_TEST_PYTHON="$HOME/Developer/gigaam-pilot/.venv/bin/python" bash script
 
 ## Сборка
 
-Обновите версию и увеличьте номер сборки в `app/Info.plist` (для 0.5.0 — сборка 9), затем выполните:
+Обновите версию и увеличьте номер сборки в `app/Info.plist` (для 0.5.3 — сборка 12), затем выполните:
 
 ```sh
 bash scripts/build-release.sh
 ```
 
-Для версии `0.5.0` результат находится в:
+Для версии `0.5.3` результат находится в:
 
 ```text
-dist/GigaFlow-0.5.0-arm64.dmg
+dist/GigaFlow-0.5.3-arm64.dmg
 dist/SHA256SUMS.txt
-dist/release-0.5.0/image/GigaFlow.app
+dist/release-0.5.3/image/GigaFlow.app
 ```
 
 Скрипт не перезаписывает уже существующий результат релиза. Для повторной сборки переместите предыдущие файлы из `dist` в отдельную папку.
@@ -71,7 +71,7 @@ GIGAFLOW_BUNDLED_RUNTIME="$PWD/dist/prepared-runtime" bash scripts/build-release
 Проверка путей без запуска модели:
 
 ```sh
-"dist/release-0.5.0/image/GigaFlow.app/Contents/MacOS/GigaFlow" --runtime-info
+"dist/release-0.5.3/image/GigaFlow.app/Contents/MacOS/GigaFlow" --runtime-info
 ```
 
 Не публикуйте результаты проверок с абсолютными путями пользователя. В Release notes указывайте только выполненные проверки и фактические ограничения.
@@ -89,7 +89,7 @@ GIGAFLOW_BUNDLED_RUNTIME="$PWD/dist/prepared-runtime" bash scripts/build-release
 После окончательной проверки DMG подготовьте подписанную ленту:
 
 ```sh
-bash scripts/make-appcast.sh dist/GigaFlow-0.5.0-arm64.dmg
+bash scripts/make-appcast.sh dist/GigaFlow-0.5.3-arm64.dmg
 ```
 
 Если предыдущая подписанная лента не лежит в `dist/appcast.xml`, передайте её вторым аргументом. Скрипт сохраняет предыдущие выпуски, сверяет метаданные реального DMG и подписывает архив и ленту прежним ключом. Результат — `dist/appcast.xml`; после его создания нельзя изменять DMG.

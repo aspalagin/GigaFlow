@@ -237,6 +237,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
         DistributedNotificationCenter.default().postNotificationName(.init("local.arseniy.gigaflow.pong"), object: "local.arseniy.gigaflow", userInfo: nil, deliverImmediately: true)
     }
 
+    private var replaceUnavailableClipboard: Bool {
+        UserDefaults.standard.object(forKey: "ReplaceUnavailableClipboard") as? Bool ??
+            (Bundle.main.object(forInfoDictionaryKey: "GFReplaceUnavailableClipboard") as? Bool ?? false)
+    }
+
+    @objc func toggleClipboardFallback(_ sender: NSMenuItem) {
+        let enabled = !replaceUnavailableClipboard
+        UserDefaults.standard.set(enabled, forKey: "ReplaceUnavailableClipboard")
+        sender.state = enabled ? .on : .off
+    }
+
     func buildMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
@@ -255,6 +266,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
             let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = self; menu.addItem(item)
         }
         menu.addItem(.separator())
+        let fallback = NSMenuItem(title: "Заменять буфер диктовкой при ошибке сохранения",
+            action: #selector(toggleClipboardFallback(_:)), keyEquivalent: "")
+        fallback.target = self
+        fallback.state = replaceUnavailableClipboard ? .on : .off
+        menu.addItem(fallback)
         updates = UpdatesController(menu: menu, enabled: usesBundledRuntime) { [weak self] in
             guard let self = self else {
                 return UpdateSafetyState(mode: .loading, hasPendingRequest: true, clipboardInUse: true,
@@ -337,6 +353,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
             "completedDictations": completedDictations, "lastOutcome": outcome,
             "triggerCount": triggerCount, "message": message,
             "model": ready ? "v4_rnnt_e2e" : "loading",
+            "clipboardFallback": replaceUnavailableClipboard,
             "updateStatus": updates?.status ?? "disabled",
             "appBuild": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
             "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"]
@@ -532,7 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
         let preparationInput = InputEventCounts.current()
         pasteRestore?(); pasteRestore = nil
         let board = NSPasteboard.general
-        guard let snapshot = ClipboardSnapshot.capture(board) else {
+        guard let paste = DictationPaste.prepare(board, allowReplacement: replaceUnavailableClipboard) else {
             guard token == insertionGeneration, mode == .ready else { return }
             FocusAudit.record(event: "paste_blocked", details: ["requestID": dictationAuditID,
                 "reason": "clipboard_snapshot_unavailable"])
@@ -543,6 +560,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
             outcome = "copy_available"; message = "Не удалось отправить вставку. Текст доступен в меню."
             showHUD(message, seconds: 5); refresh(); return
         }
+        let selection = target.selectionRange()
         let finalFocusReason = target.checkCurrent(interactionSerial: interactionSerial)
             ?? (target.element == nil ? inputCounterGuard.rejection() : nil)
             ?? (InputEventCounts.current() == preparationInput ? nil : "user_input_during_paste")
@@ -556,7 +574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
         }
         // The capture generation is checked again immediately before replacing
         // it. A failed write restores only the generation still owned by us.
-        guard let count = snapshot.writeTemporaryText(text, to: board) else {
+        guard let count = paste.write(text, to: board) else {
             guard token == insertionGeneration, mode == .ready else { return }
             outcome = "copy_available"
             FocusAudit.record(event: "paste_blocked", details: ["requestID": dictationAuditID,
@@ -566,18 +584,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
         }
         down.flags = .maskCommand; up.flags = .maskCommand
         guard token == insertionGeneration, mode == .ready else {
-            snapshot.restore(board, ifUnchanged: count)
+            paste.restore(board, ifUnchanged: count)
             return
         }
         // Preserve an intervening clipboard copy and detect input during the AX
         // or pasteboard IPC before sending Cmd+V for either focus strategy.
+        let lostFocus = target.checkCurrent(interactionSerial: interactionSerial)
+        let modifiers = CGEventSource.flagsState(.combinedSessionState)
+            .intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
         let clipboardUnchanged = board.changeCount == count
         let preparationReason = InputEventCounts.current() == preparationInput ? nil : "user_input_during_paste"
-        let postWriteReason = preparationReason
+        let postWriteReason = lostFocus ?? preparationReason
+            ?? (modifiers.isEmpty ? nil : "modifier_held")
             ?? (target.element == nil ? inputCounterGuard.rejection() : nil)
             ?? (clipboardUnchanged ? nil : "clipboard_changed_before_paste")
         if let reason = postWriteReason {
-            snapshot.restore(board, ifUnchanged: count)
+            paste.restore(board, ifUnchanged: count)
             outcome = "copy_available"
             FocusAudit.record(event: "paste_blocked", details: ["requestID": dictationAuditID,
                 "reason": reason, "target": target.metadata(), "interactionSerial": interactionSerial])
@@ -586,17 +608,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
         }
         down.post(tap: .cghidEventTap); up.post(tap: .cghidEventTap)
         outcome = "paste_sent"
-        lastTextClaimed = true
-        FocusAudit.record(event: "paste_sent", details: ["requestID": dictationAuditID,
+        lastTextClaimed = false
+        FocusAudit.record(event: "paste_sent", details: ["requestID": dictationAuditID, "method": paste.method,
             "target": target.metadata(), "interactionSerial": interactionSerial])
-        let restore = { snapshot.restore(board, ifUnchanged: count) }
+        let restore = { paste.restore(board, ifUnchanged: count) }
         pasteRestore = restore
         let lease = UUID(); clipboardLease = lease
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             restore()
             if self?.clipboardLease == lease { self?.clipboardLease = nil }
         }
-        message = "Текст передан в поле · готово"; showHUD("Готово", seconds: 1.5); refresh()
+        message = "Команда вставки отправлена"
+        let length = text.utf16.count
+        let verification = PasteVerification()
+        for (index, delay) in PasteVerification.delays.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self = self, self.insertionGeneration == token, self.mode == .ready,
+                      !verification.finished else { return }
+                let canObserve = selection != nil &&
+                    !InputEventCounts.current().interruptedPasteObservation(since: preparationInput) &&
+                    target.checkCurrent(interactionSerial: self.interactionSerial) == nil
+                let observed = PasteObservation.check(before: selection,
+                    after: canObserve ? target.selectionRange() : nil, utf16Length: length)
+                guard self.insertionGeneration == token, self.mode == .ready else { return }
+                let interrupted = !canObserve ||
+                    InputEventCounts.current().interruptedPasteObservation(since: preparationInput)
+                guard let result = verification.sample(observed,
+                    final: index == PasteVerification.delays.count - 1, interrupted: interrupted) else { return }
+                FocusAudit.record(event: "paste_observation", details: ["requestID": self.dictationAuditID,
+                    "outcome": result.rawValue, "method": paste.method])
+                if result == .advanced {
+                    self.lastTextClaimed = true
+                    self.outcome = "caret_advanced"
+                    self.message = "После вставки курсор сдвинулся на длину диктовки"
+                    self.showHUD("Готово", seconds: 1.5)
+                } else {
+                    // An unchanged range can also mean the message has already been sent.
+                    self.message = "Команда вставки отправлена. Текст доступен в меню."
+                    self.showHUD("Команда вставки отправлена", seconds: 1.5)
+                }
+                self.refresh()
+            }
+        }
+        refresh()
     }
 
     @objc func copyLast() {
@@ -703,6 +757,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
         let stale = board.changeCount; board.clearContents(); board.setString("new user copy", forType: .string)
         snapshot.restore(board, ifUnchanged: stale)
         guard board.string(forType: .string) == "new user copy" else { board.releaseGlobally(); print("SELFTEST FAIL: clipboard race"); finishSelfTest(1) }
+        let binary = NSPasteboard.PasteboardType("local.gigaflow.selftest.binary")
+        board.clearContents()
+        guard board.setData(Data(repeating: 1, count: 16 * 1024 * 1024 + 1), forType: binary),
+              DictationPaste.prepare(board, allowReplacement: false) == nil,
+              let fallback = DictationPaste.prepare(board, allowReplacement: true),
+              fallback.snapshot == nil, let owned = fallback.write("Проверка", to: board)
+        else { board.releaseGlobally(); print("SELFTEST FAIL: clipboard fallback"); finishSelfTest(1) }
+        fallback.restore(board, ifUnchanged: owned)
+        guard board.string(forType: .string) == "Проверка", fallback.write("stale", to: board) == nil
+        else { board.releaseGlobally(); print("SELFTEST FAIL: stale clipboard"); finishSelfTest(1) }
+        print("SELFTEST PASS: oversized clipboard, replacement and concurrent copy protection")
         board.releaseGlobally()
         print("SELFTEST PASS: private clipboard preservation")
         recognizer.start(audioDir: audioDir)

@@ -96,6 +96,19 @@ struct InputTarget {
         return FocusPolicy.rejection(facts)
     }
 
+    /// Read only the caret/selection range. Never query AXValue or selected text.
+    func selectionRange() -> CFRange? {
+        guard let element = element else { return nil }
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+              let value = value, CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+        let axValue = value as! AXValue
+        var range = CFRange()
+        guard AXValueGetType(axValue) == .cfRange, AXValueGetValue(axValue, .cfRange, &range),
+              range.location >= 0, range.length >= 0 else { return nil }
+        return range
+    }
+
     static func diagnoseCurrent() -> [String: Any] { FocusSnapshot.current().metadata }
 
     func metadata() -> [String: Any] {
@@ -200,7 +213,7 @@ enum FocusAudit {
         "mode", "focusedElementStatus", "focusedWindowStatus", "elementExists", "windowExists",
         "elementTypeValid", "role", "subrole", "strategy", "windowMatches", "elementMatches",
         "secure", "axTrusted", "captureReason", "targetExists", "sameApp", "sameWindow",
-        "durationSeconds", "outcome"
+        "durationSeconds", "outcome", "method"
     ]
     private static var entries: [[String: Any]] = {
         guard let data = try? Data(contentsOf: file), data.count <= 512_000,
@@ -235,5 +248,32 @@ enum FocusAudit {
         } catch {
             // A failed diagnostic write must not interrupt dictation.
         }
+    }
+}
+
+/// Cursor motion is evidence of insertion, not a comparison of field contents.
+enum PasteObservation: String {
+    case advanced, unchanged, unknown
+
+    static func check(before: CFRange?, after: CFRange?, utf16Length: Int) -> PasteObservation {
+        guard let before = before, let after = after, utf16Length > 0 else { return .unknown }
+        if before.location == after.location && before.length == after.length { return .unchanged }
+        if after.length == 0 && after.location >= before.location &&
+            after.location - before.location == utf16Length { return .advanced }
+        return .unknown
+    }
+}
+
+/// Sample on the main queue. A chat may clear its editor immediately on Return.
+/// Only a positive observation confirms movement. Never retry the paste.
+final class PasteVerification {
+    static let delays: [TimeInterval] = [0.08, 0.22, 0.60]
+    private(set) var finished = false
+
+    func sample(_ observation: PasteObservation, final: Bool, interrupted: Bool) -> PasteObservation? {
+        guard !finished else { return nil }
+        guard interrupted || observation == .advanced || final else { return nil }
+        finished = true
+        return interrupted ? .unknown : observation
     }
 }

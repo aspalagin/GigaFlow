@@ -98,6 +98,19 @@ enum ClipboardChecks {
         board.clearContents()
         precondition(board.setData(Data(repeating: 7, count: 16 * 1024 * 1024 + 1), forType: binary))
         expect(ClipboardSnapshot.capture(board) == nil, "oversized snapshot is rejected")
+        expect(DictationPaste.prepare(board, allowReplacement: false) == nil,
+               "oversized data stays intact when the fallback is disabled")
+        let oversized = DictationPaste.prepare(board, allowReplacement: true)!
+        expect(oversized.snapshot == nil, "replacement is explicit")
+        let replaced = oversized.write("диктовка", to: board)!
+        oversized.restore(board, ifUnchanged: replaced)
+        expect(board.string(forType: .string) == "диктовка", "replacement leaves dictation available")
+        copy("user copy")
+        expect(oversized.write("stale", to: board) == nil, "never replace a newer generation")
+        let ordinary = DictationPaste.prepare(board, allowReplacement: true)!
+        let temporaryText = ordinary.write("temporary", to: board)!
+        ordinary.restore(board, ifUnchanged: temporaryText)
+        expect(board.string(forType: .string) == "user copy", "normal copies are still restored")
 
         board.clearContents()
         let empty = ClipboardSnapshot.capture(board)!
