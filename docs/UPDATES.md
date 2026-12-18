@@ -31,9 +31,9 @@ xcrun swift scripts/setup-update-signing.swift
 3. Выполните:
 
 ```sh
-bash scripts/make-appcast.sh dist/GigaFlow-0.4.0-arm64.dmg
+bash scripts/make-appcast.sh dist/GigaFlow-0.5.0-arm64.dmg
 # Для следующего выпуска с сохранением ранее опубликованных записей:
-bash scripts/make-appcast.sh dist/GigaFlow-0.4.1-arm64.dmg /path/to/previous-appcast.xml
+bash scripts/make-appcast.sh dist/GigaFlow-0.5.1-arm64.dmg /path/to/previous-appcast.xml
 ```
 
 Без второго аргумента существующий `dist/appcast.xml` используется как предыдущая лента. При первой сборке этого файла ещё нет. Готовая подписанная лента записывается в `dist/appcast.xml`; исходники и GitHub скрипт не изменяет. Он читает метаданные непосредственно из DMG, сверяет публичный ключ с приватной идентичностью, использует официальные инструменты Sparkle и проверяет обе полученные подписи. Образы и вложенный код не переподписываются на этом этапе. Delta-обновления пока отключены.

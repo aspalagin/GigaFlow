@@ -103,5 +103,34 @@ class ProtocolTests(unittest.TestCase):
             recognizer.transcribe(self.path)
 
 
+
+class V4Tests(unittest.TestCase):
+    def test_v4_features(self):
+        window = np.ones(320, np.float32)
+        filters = np.eye(161, 64, dtype=np.float32)
+        m = worker.features(np.ones(16000, np.float32), np, window, filters)
+        self.assertEqual(m.shape, (99, 64))
+        self.assertEqual(m.dtype, np.float32)
+        np.testing.assert_allclose(m[:, 0], np.log(320**2), rtol=1e-6)
+        np.testing.assert_allclose(m[:, 1:], np.log(1e-9), rtol=1e-6)
+
+    def test_e2e_decode_uses_encoder_counts(self):
+        from types import SimpleNamespace
+        r = worker.Recognizer.__new__(worker.Recognizer)
+        r.np = np
+        r.mx = SimpleNamespace(array=np.array, int32=np.int32, eval=lambda *_:None, synchronize=lambda:None)
+        r.window = np.ones(320, np.float32)
+        r.filters = np.zeros((161, 64), np.float32)
+        def encode(x, lengths):
+            self.assertEqual(x.shape, (1, 99, 64))
+            self.assertEqual(lengths.tolist(), [99])
+            return x, np.array([25])
+        def decode(x, counts):
+            self.assertEqual(counts, [25])
+            return [([3, 7], [1, 8])]
+        r.model = SimpleNamespace(encode=encode, decode=decode)
+        r.tokenizer = SimpleNamespace(decode=lambda ids: ' Привет, Mac! ' if ids == [3,7] else '')
+        self.assertEqual(r.decode(np.zeros(16000, np.float32)), 'Привет, Mac!')
+
 if __name__ == "__main__":
     unittest.main()

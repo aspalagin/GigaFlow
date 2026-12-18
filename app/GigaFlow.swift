@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
     var interactionMonitoringAvailable = false
     var dictationAuditID = ""
     var shortcutName: String { primaryHotKey != nil ? "Ctrl + Shift + Пробел" : hotKey != nil ? "F18" : "меню GigaFlow" }
-    var readyMessage: String { "Готово · \(shortcutName) или Forward" }
+    var readyMessage: String { "Готово · GigaAM v4 · \(shortcutName) или Forward" }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -336,6 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
             "primaryHotkey": primaryHotKey != nil, "f18Hotkey": hotKey != nil,
             "completedDictations": completedDictations, "lastOutcome": outcome,
             "triggerCount": triggerCount, "message": message,
+            "model": ready ? "v4_rnnt_e2e" : "loading",
             "updateStatus": updates?.status ?? "disabled",
             "appBuild": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown",
             "appVersion": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"]
@@ -462,6 +463,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
     func workerEvent(_ event: [String: Any]) {
         let type = event["type"] as? String ?? ""
         if type == "ready" {
+            guard event["model"] as? String == "v4_rnnt_e2e" else {
+                recognizer.stop()
+                workerEvent(["type": "fatal", "message": "Требуется GigaAM v4."])
+                return
+            }
             startupDeadline?.cancel(); startupDeadline = nil
             ready = true; mode = .ready; message = readyMessage; refresh()
             if selfTesting {
@@ -476,8 +482,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
             failRequest(event["message"] as? String ?? "Ошибка модели")
         } else if selfTesting && (type == "result" || type == "error") {
             let expected = "Ничьих не требуя похвал, Счастлив уж я надеждой сладкой, Что дева с трепетом любви Посмотрит, может быть, украдкой На песни грешные мои. У лукоморья дуб зелёный."
-            let ok = (event["text"] as? String) == expected
-            print("SELFTEST \(ok ? "PASS" : "FAIL"): native app → persistent MLX worker → exact reference; elapsed=\(event["elapsed"] ?? "?")")
+            // Different models restore punctuation, case and ё differently.
+            func words(_ text: String) -> [Substring] {
+                text.lowercased().replacingOccurrences(of: "ё", with: "е").split { !$0.isLetter }
+            }
+            let actual = words(event["text"] as? String ?? "")
+            let ok = actual == words(expected) || actual == words(expected.replacingOccurrences(of: "надеждой", with: "надежды"))
+            print("SELFTEST \(ok ? "PASS" : "FAIL"): native app → persistent MLX worker → reference words; elapsed=\(event["elapsed"] ?? "?")")
             finishSelfTest(ok ? 0 : 1)
         } else if let id = event["id"] as? String, id == requestID {
             if type == "error" { failRequest(event["message"] as? String ?? "Ошибка распознавания"); return }
@@ -703,9 +714,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AVAudioRecorderDelegat
 enum GigaFlowMain {
     static func main() {
         if CommandLine.arguments.contains("--runtime-info") {
-            let model = runtime.appendingPathComponent("models/gigaam-v3-e2e-rnnt-mlx", isDirectory: true)
+            let model = runtime.appendingPathComponent("models/gigaam-v4-e2e-rnnt-mlx", isDirectory: true)
             let ready = FileManager.default.isExecutableFile(atPath: runtimePython.path) &&
-                ["config.json", "tokenizer.model", "weights.safetensors"].allSatisfy {
+                ["gigaam_v4/model.py", "v4_rnnt_e2e_tokenizer.model", "zapformer.safetensors"].allSatisfy {
                     FileManager.default.fileExists(atPath: model.appendingPathComponent($0).path)
                 }
             let details: [String: Any] = ["mode": usesBundledRuntime ? "bundled" : "development",

@@ -49,8 +49,9 @@ if destination.is_symlink():
     raise SystemExit("The installed application path must not be a symlink.")
 if destination.exists() and designated_requirement(destination) != new_requirement:
     raise SystemExit("The installed app uses a different signing identity. Preserve its identity before updating.")
-if not (runtime / ".venv/bin/python").is_file() or not (runtime / "models/gigaam-v3-e2e-rnnt-mlx/weights.safetensors").is_file():
+if not (runtime / ".venv/bin/python").is_file():
     raise SystemExit("Set up the runtime first: bash scripts/setup-runtime.sh")
+subprocess.run([str(runtime / ".venv/bin/python"), str(repo / "scripts/download-model.py"), "--verify-only"], check=True)
 if check_only:
     print("Installation checks passed; no files replaced and no application launched.")
     raise SystemExit(0)

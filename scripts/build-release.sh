@@ -37,6 +37,10 @@ import sys
 app = Path(sys.argv[1])
 runtime = app / 'Contents/Resources/Runtime'
 manifest = json.loads((runtime / 'runtime-manifest.json').read_text())
+from scripts.model_v4 import DIRECTORY, REPOSITORY, REVISION, file_manifest
+if (manifest['model_repository'] != REPOSITORY or manifest['model_revision'] != REVISION
+        or manifest['model_files'] != file_manifest(runtime / 'models' / DIRECTORY)):
+    raise SystemExit('Expected pinned GigaAM v4 runtime')
 with (app / 'Contents/Info.plist').open('rb') as stream:
     info = plistlib.load(stream)
 info['LSMinimumSystemVersion'] = manifest['minimum_macos']

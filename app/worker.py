@@ -93,35 +93,52 @@ def has_signal(audio, np) -> bool:
     return bool(np.max(np.abs(audio)) >= MIN_PEAK and np.sqrt(np.mean(audio * audio)) >= MIN_RMS)
 
 
+def features(audio, np, window, filters):
+    """v4 FeatureExtractor: unpadded 20 ms FFT, 10 ms stride, checkpoint filters."""
+    frames = np.lib.stride_tricks.sliding_window_view(audio, 320)[::160]
+    spectrum = np.fft.rfft(frames * window, axis=-1)
+    power = np.square(np.abs(spectrum)).astype(np.float32)
+    return np.log(np.clip(power @ filters, 1e-9, 1e9)).astype(np.float32)
+
+
 class Recognizer:
     def __init__(self, base: Path):
-        # Keep any incidental third-party prints out of the IPC stream.
         with contextlib.redirect_stdout(sys.stderr):
-            import librosa
+            import hashlib
+            import types
             import mlx.core as mx
             import numpy as np
             import soundfile as sf
-            from gigaam_mlx import load_model
-            from gigaam_mlx.audio import compute_mel
+            import soxr
+            from sentencepiece import SentencePieceProcessor
 
-            self.librosa, self.mx, self.np, self.sf = librosa, mx, np, sf
-            self.compute_mel = compute_mel
-            model_dir = base / "models/gigaam-v3-e2e-rnnt-mlx"
-            if not model_dir.is_dir():
-                raise RuntimeError("Локальная модель GigaAM не найдена.")
-            self.model, self.tokenizer = load_model("rnnt", repo_id=str(model_dir))
-            self.model.eval()
-            # Initialize feature extraction and GPU before advertising readiness.
+            self.soxr, self.mx, self.np, self.sf = soxr, mx, np, sf
+            directory = base / "models/gigaam-v4-e2e-rnnt-mlx"
+            # Isolated Python (-I). Only run the pinned, bundled inference code.
+            path = directory / "gigaam_v4/model.py"
+            source = path.read_bytes()
+            if hashlib.sha256(source).hexdigest() != "96f4dc393a568bea2784aa4f49adc02c4d9aca4e12eabcc9ed15bcfb27c67096":
+                raise RuntimeError("GigaAM v4 module integrity check failed")
+            module = types.ModuleType("gigaflow_v4")
+            exec(compile(source, str(path), "exec"), module.__dict__)
+            weights = mx.load(str(directory / "zapformer.safetensors"))
+            self.window = np.array(weights["preprocessor.featurizer.0.spectrogram.window"])
+            self.filters = np.array(weights["preprocessor.featurizer.0.mel_scale.fb"])
+            self.tokenizer = SentencePieceProcessor(model_file=str(directory / "v4_rnnt_e2e_tokenizer.model"))
+            if (self.window.shape != (320,) or self.filters.shape != (161, 64) or
+                    len(self.tokenizer) + 1 != weights["heads.e2e.decoder.embed.weight"].shape[0]):
+                raise RuntimeError("GigaAM v4 incompatible assets")
+            self.model = module.GigaAMv4(weights)
             self.decode(np.zeros(SAMPLE_RATE, dtype=np.float32))
-            mx.synchronize()
 
     def decode(self, audio) -> str:
-        mel = self.compute_mel(audio)
-        encoded, seq_len = self.model.encode(self.mx.array(mel[self.np.newaxis]))
-        self.mx.eval(encoded)
-        text = self.tokenizer.decode(self.model.decode(encoded, seq_len))
-        self.mx.synchronize()
-        return text.strip()
+        mel = features(audio, self.np, self.window, self.filters)
+        mx = self.mx
+        encoded, lengths = self.model.encode(mx.array(mel[None, :, :]), mx.array([len(mel)], dtype=mx.int32))
+        mx.eval(encoded, lengths)
+        (tokens, _frames), = self.model.decode(encoded, lengths.tolist())
+        mx.synchronize()
+        return self.tokenizer.decode(tokens).strip() if tokens else ""
 
     def transcribe(self, path: Path) -> tuple[str, float]:
         # O_NOFOLLOW rejects a final-component symlink introduced after validation.
@@ -140,7 +157,7 @@ class Recognizer:
         if not self.np.all(self.np.isfinite(audio)):
             raise RequestError("Файл содержит повреждённые аудиоданные.")
         if sr != SAMPLE_RATE:
-            audio = self.librosa.resample(audio, orig_sr=sr, target_sr=SAMPLE_RATE)
+            audio = self.soxr.resample(audio, sr, SAMPLE_RATE, quality="HQ")
         if not has_signal(audio, self.np):
             return "", duration
         texts = []
@@ -210,7 +227,7 @@ def main() -> int:
         print(f"GigaAM initialization failed: {type(exc).__name__}", file=sys.stderr, flush=True)
         emit({"type": "fatal", "message": "Не удалось загрузить локальную GigaAM. Проверьте установку модели."})
         return 1
-    emit({"type": "ready", "max_duration": MAX_DURATION, "backend": "MLX"})
+    emit({"type": "ready", "max_duration": MAX_DURATION, "backend": "MLX", "model": "v4_rnnt_e2e"})
     if args.self_test:
         result = response_for({"type": "transcribe", "id": str(uuid.uuid4()),
                                "path": str(args.self_test.absolute())}, audio_dir, recognizer)

@@ -7,7 +7,6 @@ offline. Model weights are not part of the source repository.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,29 +14,11 @@ import shutil
 import sys
 import tempfile
 
-REPOSITORY = "aystream/GigaAM-v3-e2e-rnnt-mlx"
-REVISION = "decfca492069ea30fb5ead79c4516d50c16d93ea"
-FILES = ("config.json", "tokenizer.model", "weights.safetensors")
+from model_v4 import DIRECTORY, REPOSITORY, REVISION, HASHES, file_manifest
+
+FILES = tuple(HASHES)
 MANIFEST = "gigaflow-model.json"
 RUNTIME = Path.home() / "Developer/gigaam-pilot"
-
-
-def digest(path: Path) -> str:
-    value = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            value.update(block)
-    return value.hexdigest()
-
-
-def file_manifest(directory: Path) -> dict:
-    result = {}
-    for name in FILES:
-        path = directory / name
-        if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
-            raise RuntimeError(f"Required model file is missing or unsafe: {name}")
-        result[name] = {"bytes": path.stat().st_size, "sha256": digest(path)}
-    return result
 
 
 def verify(directory: Path) -> None:
@@ -45,7 +26,7 @@ def verify(directory: Path) -> None:
     if directory.is_symlink() or manifest.is_symlink() or not manifest.is_file():
         raise RuntimeError(
             "An existing model has no GigaFlow download manifest. It was not changed. "
-            "If this is your working runtime, skip this download step."
+            "Move it aside and rerun scripts/download-model.py to install the pinned model."
         )
     data = json.loads(manifest.read_text(encoding="utf-8"))
     if data.get("repository") != REPOSITORY or data.get("revision") != REVISION:
@@ -55,7 +36,7 @@ def verify(directory: Path) -> None:
 
 
 def install(verify_only: bool = False) -> None:
-    destination = RUNTIME / "models/gigaam-v3-e2e-rnnt-mlx"
+    destination = RUNTIME / "models" / DIRECTORY
     if destination.exists() or destination.is_symlink():
         verify(destination)
         print(f"Verified model revision {REVISION} at {destination}")
@@ -74,7 +55,7 @@ def install(verify_only: bool = False) -> None:
             repo_id=REPOSITORY,
             revision=REVISION,
             local_dir=staging,
-            allow_patterns=list(FILES) + ["README.md"],
+            allow_patterns=list(FILES),
             token=False,
         )
         record = {"repository": REPOSITORY, "revision": REVISION, "files": file_manifest(staging)}

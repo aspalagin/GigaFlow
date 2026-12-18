@@ -18,10 +18,9 @@ import shutil
 import subprocess
 import sys
 
-MODEL_REPOSITORY = "aystream/GigaAM-v3-e2e-rnnt-mlx"
-MODEL_REVISION = "decfca492069ea30fb5ead79c4516d50c16d93ea"
+from model_v4 import DIRECTORY, REPOSITORY as MODEL_REPOSITORY, REVISION as MODEL_REVISION, file_manifest
+
 PACKAGE_REVISION = "20276ddd6173d636b37c6c6e13b4ee8f7b94d1ac"
-MODEL_FILES = ("config.json", "tokenizer.model", "weights.safetensors", "README.md")
 MACHO_MAGIC = {b"\xcf\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"}
 
 
@@ -171,20 +170,14 @@ def assemble(source: Path, destination: Path, licenses: Path) -> None:
     for path in (python / "lib/python3.11").glob("config-*"):
         if path.is_dir():
             shutil.rmtree(path)
-    model = destination / "models/gigaam-v3-e2e-rnnt-mlx"
-    model.mkdir(parents=True)
-    model_facts = {}
-    for name in MODEL_FILES:
-        original = source / "models/gigaam-v3-e2e-rnnt-mlx" / name
-        if name == "README.md" and not original.exists():
-            original = licenses / "GigaAM-model-card.md"
-        if not original.is_file() or original.is_symlink():
-            raise RuntimeError(f"Model file missing or unsafe: {name}")
-        shutil.copy2(original, model / name)
-        model_facts[name] = {"bytes": original.stat().st_size, "sha256": sha256(original)}
+    original = source / "models" / DIRECTORY
+    model = destination / "models" / DIRECTORY
+    for name in file_manifest(original):
+        (model / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(original / name, model / name)
+    model_facts = file_manifest(model)
     shutil.copytree(licenses, destination / "Licenses")
     shutil.copy2(python / "lib/python3.11/LICENSE.txt", destination / "Licenses/CPython-LICENSE.txt")
-    shutil.copy2(licenses / "GigaAM-MIT.txt", model / "LICENSE")
     minimum, native_files = inspect_macho(python)
     assert_no_private_paths(destination, source)
     manifest = {"schema": 1, "python": facts["version"], "architecture": "arm64",

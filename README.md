@@ -1,6 +1,6 @@
 # GigaFlow
 
-**Local voice dictation for macOS, powered by GigaAM v3 and MLX.**
+**Local voice dictation for macOS, powered by GigaAM v4 and MLX.**
 
 Нажми **Ctrl + Shift + Пробел**, скажи фразу, нажми ещё раз — текст появится в активном поле. GigaFlow распознаёт речь локально на Mac, показывает небольшую капсулу записи и живёт в строке меню.
 
@@ -10,7 +10,7 @@
 
 ## Что умеет
 
-- **Локальная диктовка:** GigaAM v3 e2e RNNT через MLX, без облачного API для распознавания.
+- **Локальная диктовка:** GigaAM v4 e2e RNNT через MLX, без облачного API для распознавания.
 - **Два нажатия:** первое начинает запись, второе завершает её и вставляет результат. Ctrl + Shift + Пробел и F18 работают без дополнительных программ; Forward на мыши подключается через Hammerspoon.
 - **Капсула записи:** уровень микрофона, таймер, кнопки остановки и отмены; размер настраивается.
 - **Вставка в исходное поле:** проверка приложения, окна и доступного поля ввода. Для Codex есть отдельная проверка, когда редактор не предоставляет Accessibility-элемент.
@@ -21,7 +21,9 @@
 
 ## Скачать и установить
 
-**[Скачать GigaFlow 0.4.0 для Apple Silicon](https://github.com/aspalagin/GigaFlow/releases/latest)** — выберите файл `GigaFlow-0.4.0-arm64.dmg` в разделе Assets.
+**В ветке `main` — GigaFlow 0.5.0 с GigaAM v4.** Она распознаёт русскую и английскую речь локально на Apple Silicon. Для этой версии используйте инструкции по сборке из исходников ниже.
+
+**[Скачать GigaFlow 0.4.0 для Apple Silicon](https://github.com/aspalagin/GigaFlow/releases/tag/v0.4.0)** с GigaAM v3. В разделе Assets выберите `GigaFlow-0.4.0-arm64.dmg`. Новые готовые сборки появляются в [Releases](https://github.com/aspalagin/GigaFlow/releases).
 
 Требуется **Mac с Apple Silicon и macOS 26.2 или новее**. Готовое приложение включает Python, библиотеки и модель GigaAM. Устанавливать среду, скачивать модель отдельно или собирать код не нужно. После скачивания DMG установка и распознавание работают без интернета.
 
@@ -102,15 +104,15 @@ bash scripts/setup-runtime.sh
 GIGAFLOW_PYTHON=/absolute/path/to/python3.11 bash scripts/setup-runtime.sh
 ```
 
-Для сборки из исходников скрипт создаёт среду в `~/Developer/gigaam-pilot/.venv`, устанавливает версии из `requirements.lock.txt` и скачивает закреплённую версию модели в `~/Developer/gigaam-pilot/models/gigaam-v3-e2e-rnnt-mlx`. Сборка без встроенного runtime использует эту папку — не перемещайте её после установки.
+Для сборки из исходников скрипт создаёт среду в `~/Developer/gigaam-pilot/.venv`, устанавливает версии из `requirements.lock.txt` и скачивает закреплённую версию модели в `~/Developer/gigaam-pilot/models/gigaam-v4-e2e-rnnt-mlx`. Сборка без встроенного runtime использует эту папку — не перемещайте её после установки.
 
-Если рабочая среда GigaFlow уже существует, **пропустите этот шаг**. Скрипт не изменяет существующую `.venv`. Для загрузки или проверки модели отдельно:
+Если у вас уже есть среда от 0.4.0, пропустите `setup-runtime.sh` и загрузите v4 в отдельную папку. Файлы v3 сохранятся.
 
 ```sh
 "$HOME/Developer/gigaam-pilot/.venv/bin/python" scripts/download-model.py
 ```
 
-Она проверяет собственный манифест и не перезаписывает неизвестную существующую модель.
+Скрипт скачивает веса, токенизатор, модуль MLX и лицензии из закреплённой ревизии. Он сверяет SHA-256 каждого файла со значениями в [scripts/model_v4.py](scripts/model_v4.py). Повторный запуск с флагом `--verify-only` проверяет файлы без сети.
 
 ### 2. Постоянная подпись и сборка
 
@@ -129,6 +131,7 @@ bash scripts/install-app.sh
 
 ```sh
 git pull --ff-only
+"$HOME/Developer/gigaam-pilot/.venv/bin/python" scripts/download-model.py
 bash app/build.sh
 bash scripts/install-app.sh
 ```
@@ -159,4 +162,4 @@ defaults write local.arseniy.gigaflow HUDScale -float 0.6666666667
 
 ## Благодарности
 
-Распознавание основано на [GigaAM](https://github.com/salute-developers/GigaAM), переносе [gigaam-mlx](https://github.com/aystream/gigaam-mlx) и [MLX](https://github.com/ml-explore/mlx). Подробности о внешних компонентах и закреплённых версиях — в [THIRDPARTY.md](THIRDPARTY.md).
+Распознавание основано на [GigaAM](https://github.com/salute-developers/GigaAM), неофициальном порте [GigaAM v4 для MLX](https://huggingface.co/zvasil/GigaAM-v4-e2e-rnnt-mlx) и [MLX](https://github.com/ml-explore/mlx). Подробности о внешних компонентах и закреплённых версиях — в [THIRDPARTY.md](THIRDPARTY.md).

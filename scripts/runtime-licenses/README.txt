@@ -12,7 +12,7 @@ GigaAM model:
   GigaAM-MIT.txt is the upstream GigaAM MIT license.
   https://github.com/salute-developers/GigaAM/blob/main/LICENSE
   Model source and card:
-  https://huggingface.co/aystream/GigaAM-v3-e2e-rnnt-mlx/tree/decfca492069ea30fb5ead79c4516d50c16d93ea
+  https://huggingface.co/zvasil/GigaAM-v4-e2e-rnnt-mlx/tree/c77e669b5b10778185bef97cfec606f358b5031b
 
 Installed Python packages:
   Their original *.dist-info/METADATA, license files and package notices are
