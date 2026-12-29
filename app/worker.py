@@ -101,6 +101,13 @@ def features(audio, np, window, filters):
     return np.log(np.clip(power @ filters, 1e-9, 1e9)).astype(np.float32)
 
 
+def load_weights(mx, directory: Path):
+    # This process handles many different clip lengths. Bound reusable buffers
+    # before loading/warm-up, not the live weights or the working set of a decode.
+    mx.set_cache_limit(256 * 1024 * 1024)
+    return mx.load(str(directory / "zapformer.safetensors"))
+
+
 class Recognizer:
     def __init__(self, base: Path):
         with contextlib.redirect_stdout(sys.stderr):
@@ -121,7 +128,7 @@ class Recognizer:
                 raise RuntimeError("GigaAM v4 module integrity check failed")
             module = types.ModuleType("gigaflow_v4")
             exec(compile(source, str(path), "exec"), module.__dict__)
-            weights = mx.load(str(directory / "zapformer.safetensors"))
+            weights = load_weights(mx, directory)
             self.window = np.array(weights["preprocessor.featurizer.0.spectrogram.window"])
             self.filters = np.array(weights["preprocessor.featurizer.0.mel_scale.fb"])
             self.tokenizer = SentencePieceProcessor(model_file=str(directory / "v4_rnnt_e2e_tokenizer.model"))

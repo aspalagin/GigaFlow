@@ -105,6 +105,18 @@ class ProtocolTests(unittest.TestCase):
 
 
 class V4Tests(unittest.TestCase):
+    def test_cache_is_bounded_before_loading_weights(self):
+        from unittest.mock import Mock, call
+
+        mx = Mock()
+        directory = Path("models")
+        weights = worker.load_weights(mx, directory)
+        self.assertIs(weights, mx.load.return_value)
+        self.assertEqual(mx.mock_calls, [
+            call.set_cache_limit(256 * 1024 * 1024),
+            call.load(str(directory / "zapformer.safetensors")),
+        ])
+
     def test_v4_features(self):
         window = np.ones(320, np.float32)
         filters = np.eye(161, 64, dtype=np.float32)
